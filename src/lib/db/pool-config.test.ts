@@ -7,6 +7,7 @@ import {
   MAX_POOL_MAX,
   MIN_POOL_MAX,
   MISSING_CONNECTION_STRING_MESSAGE,
+  isBuildPhase,
   resolveConnectionString,
   resolveMockDb,
   resolvePoolConfig,
@@ -164,9 +165,44 @@ describe('resolvePoolConfig', () => {
     expect(warnings).toContain(MISSING_CONNECTION_STRING_MESSAGE);
   });
 
+  it('does not warn about a missing connection string during a build', () => {
+    // `next build` imports the client module in every worker and runs no
+    // queries, so this would be three identical lines in every build log —
+    // which is how a warning stops being read.
+    const { unconfigured, warnings } = resolvePoolConfig(env({ NEXT_PHASE: 'phase-production-build' }));
+
+    expect(unconfigured).toBe(true);
+    expect(warnings).not.toContain(MISSING_CONNECTION_STRING_MESSAGE);
+  });
+
+  it('does not warn about it in CI either', () => {
+    const { warnings } = resolvePoolConfig(env({ CI: 'true' }));
+    expect(warnings).not.toContain(MISSING_CONNECTION_STRING_MESSAGE);
+  });
+
+  it('still warns about a bad DB_POOL_MAX during a build', () => {
+    // That one is a real misconfiguration wherever it appears.
+    const { warnings } = resolvePoolConfig(env({ CI: 'true', DB_POOL_MAX: 'abc' }));
+    expect(warnings.some((w) => w.includes('DB_POOL_MAX'))).toBe(true);
+  });
+
   it('never produces a NaN pool size', () => {
     const { config } = resolvePoolConfig(env({ DATABASE_URL: DIRECT, DB_POOL_MAX: 'ten' }));
     expect(Number.isFinite(config.max)).toBe(true);
+  });
+});
+
+describe('isBuildPhase', () => {
+  it('is true during a Next build', () => {
+    expect(isBuildPhase(env({ NEXT_PHASE: 'phase-production-build' }))).toBe(true);
+  });
+
+  it('is true in CI', () => {
+    expect(isBuildPhase(env({ CI: 'true' }))).toBe(true);
+  });
+
+  it('is false on a deployed server', () => {
+    expect(isBuildPhase(env({ NODE_ENV: 'production', PORT: '3000' }))).toBe(false);
   });
 });
 

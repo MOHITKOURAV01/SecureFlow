@@ -158,7 +158,17 @@ export function resolvePoolConfig(env: NodeJS.ProcessEnv = process.env): Resolve
   const warnings: string[] = [];
 
   if (poolMax.warning) warnings.push(poolMax.warning);
-  if (connectionString === null) warnings.push(MISSING_CONNECTION_STRING_MESSAGE);
+
+  // Not warned about during a build. `next build` imports this module in every
+  // worker and runs no queries, so a missing connection string there is
+  // expected rather than a fault — and the CI build job has none by design.
+  // Emitting it anyway would put three identical lines in every build log,
+  // which is how a warning stops being read. `unconfigured` is still set, so
+  // the pool still refuses to connect with this message at the first query,
+  // which is the moment it actually means something.
+  if (connectionString === null && !isBuildPhase(env)) {
+    warnings.push(MISSING_CONNECTION_STRING_MESSAGE);
+  }
 
   return {
     config: {
@@ -170,6 +180,17 @@ export function resolvePoolConfig(env: NodeJS.ProcessEnv = process.env): Resolve
     unconfigured: connectionString === null,
     warnings,
   };
+}
+
+/**
+ * True when this process is building rather than serving.
+ *
+ * `NEXT_PHASE` is set by Next during `next build`; `CI` is set by GitHub
+ * Actions and by Vercel during a build. Neither is present on a deployed
+ * server, which is the distinction both this and {@link resolveMockDb} need.
+ */
+export function isBuildPhase(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.NEXT_PHASE || env.CI);
 }
 
 /** Whether the in-memory mock client should be used, and whether that is allowed. */
@@ -201,8 +222,7 @@ export function resolveMockDb(env: NodeJS.ProcessEnv = process.env): MockDbDecis
   const requested = env.NEXT_PUBLIC_MOCK_DB === 'true';
   if (!requested) return { requested: false, allowed: false };
 
-  const isProductionRuntime =
-    env.NODE_ENV === 'production' && !env.CI && !env.NEXT_PHASE;
+  const isProductionRuntime = env.NODE_ENV === 'production' && !isBuildPhase(env);
 
   if (isProductionRuntime) {
     return {

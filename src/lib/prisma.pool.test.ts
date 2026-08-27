@@ -165,6 +165,20 @@ describe('a missing connection string', () => {
     expect(logged.some((entry) => /DATABASE_URL/.test(entry.message))).toBe(true);
   });
 
+  it('stays quiet during a build, where it is expected', async () => {
+    await importWithEnv({ NEXT_PHASE: 'phase-production-build' });
+
+    expect(logged.some((entry) => /DATABASE_URL/.test(entry.message))).toBe(false);
+  });
+
+  it('still refuses to connect during a build', async () => {
+    // Quiet is not the same as permitted: the pool is still guarded, so a query
+    // that does happen says what is wrong.
+    await importWithEnv({ NEXT_PHASE: 'phase-production-build' });
+
+    await expect(constructedPools[0].query()).rejects.toThrow(/DATABASE_URL/);
+  });
+
   it('makes the first query fail with the reason, not with a libpq fallback error', async () => {
     // `new Pool({ connectionString: undefined })` does not fail; it tries the
     // local Unix socket as $USER, and the deployment reports `role "nextjs"
